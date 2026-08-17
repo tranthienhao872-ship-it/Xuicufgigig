@@ -1,0 +1,569 @@
+---====== Load spawner ======---
+
+local Spawner = loadstring(game:HttpGet("https://raw.githubusercontent.com/RegularVynixu/DOORS-Entity-Spawner-V2/main/init.luau"))()
+
+---====== Services ======---
+
+local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+
+local player = Players.LocalPlayer
+local localPlayer = player
+local playerGui = player:WaitForChild("PlayerGui")
+
+---====== Setup ColorCorrection (tint đỏ, không che tầm nhìn) ======---
+
+local ColorCorrection = Lighting:FindFirstChild("EntityRedEffect")
+if not ColorCorrection then
+    ColorCorrection = Instance.new("ColorCorrectionEffect")
+    ColorCorrection.Name = "EntityRedEffect"
+    ColorCorrection.TintColor = Color3.fromRGB(255, 255, 255)
+    ColorCorrection.Brightness = 0
+    ColorCorrection.Saturation = 0
+    ColorCorrection.Contrast = 0
+    ColorCorrection.Parent = Lighting
+end
+
+---====== Setup Vignette (viền đỏ mờ, giữa trong để nhìn rõ) ======---
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "EntityVignette"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 2147483647
+ScreenGui.Parent = playerGui
+
+local Vignette = Instance.new("ImageLabel")
+Vignette.Name = "RedVignette"
+Vignette.Size = UDim2.fromScale(1, 1)
+Vignette.Position = UDim2.fromScale(0, 0)
+Vignette.BackgroundTransparency = 1
+Vignette.Image = "rbxassetid://5028857084" -- đổi asset id nếu ảnh không hiển thị đúng
+Vignette.ImageColor3 = Color3.fromRGB(150, 0, 0)
+Vignette.ImageTransparency = 1 -- ẩn ban đầu
+Vignette.ScaleType = Enum.ScaleType.Stretch
+Vignette.ZIndex = 998
+Vignette.Parent = ScreenGui
+
+-- Frame phủ đỏ toàn màn hình (đậm hơn, đều khắp)
+local RedOverlay = Instance.new("Frame")
+RedOverlay.Name = "RedFullscreen"
+RedOverlay.Size = UDim2.fromScale(1, 1)
+RedOverlay.Position = UDim2.fromScale(0, 0)
+RedOverlay.BackgroundColor3 = Color3.fromRGB(200, 0, 0)
+RedOverlay.BackgroundTransparency = 1 -- ẩn ban đầu
+RedOverlay.BorderSizePixel = 0
+RedOverlay.ZIndex = 999
+RedOverlay.Parent = ScreenGui
+
+---====== Cấu hình tween ======---
+
+local FADE_IN_TIME = 2
+local FADE_OUT_TIME = 1.5
+
+local fadeInInfo = TweenInfo.new(FADE_IN_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+local fadeOutInfo = TweenInfo.new(FADE_OUT_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+
+-- Tint đỏ đậm hơn nhưng vẫn giữ được tầm nhìn
+local colorRedIn = {
+    TintColor = Color3.fromRGB(255, 40, 40),
+    Saturation = 0,
+    Contrast = 0,
+    Brightness = 0.08
+}
+
+local colorRedOut = {
+    TintColor = Color3.fromRGB(255, 255, 255),
+    Saturation = 0,
+    Contrast = 0,
+    Brightness = 0
+}
+
+-- Vignette + overlay phủ đều toàn màn hình, đậm hơn nhưng vẫn thấy được xung quanh
+local vignetteIn = { ImageTransparency = 0.25 }
+local vignetteOut = { ImageTransparency = 1 }
+
+local overlayIn = { BackgroundTransparency = 0.55 }
+local overlayOut = { BackgroundTransparency = 1 }
+
+---====== Hàm phát hiệu ứng ======---
+
+local function PlayRedIn()
+    TweenService:Create(ColorCorrection, fadeInInfo, colorRedIn):Play()
+    TweenService:Create(Vignette, fadeInInfo, vignetteIn):Play()
+    TweenService:Create(RedOverlay, fadeInInfo, overlayIn):Play()
+end
+
+local function PlayRedOut()
+    TweenService:Create(ColorCorrection, fadeOutInfo, colorRedOut):Play()
+    TweenService:Create(Vignette, fadeOutInfo, vignetteOut):Play()
+    TweenService:Create(RedOverlay, fadeOutInfo, overlayOut):Play()
+end
+
+---====== Setup Âm thanh ======---
+
+local SoundService = game:GetService("SoundService")
+
+-- Âm thanh nền: phát từ lúc entity spawn, tắt dần lúc despawn
+local AmbientSound = Instance.new("Sound")
+AmbientSound.Name = "EntityAmbient"
+AmbientSound.SoundId = "rbxassetid://126631007956569"
+AmbientSound.Volume = 0
+AmbientSound.Looped = true
+AmbientSound.Parent = SoundService
+
+-- Danh sách âm thanh qua cửa, random 1 trong 3 mỗi lần vào phòng
+local DoorSoundIds = {
+    "rbxassetid://137666262165288",
+    "rbxassetid://9126241488",
+    "rbxassetid://9120878602"
+}
+
+local DoorSound = Instance.new("Sound")
+DoorSound.Name = "EntityDoorPass"
+DoorSound.Volume = 1
+DoorSound.Parent = SoundService
+
+local AMBIENT_TARGET_VOLUME = 1
+local AMBIENT_FADE_IN_TIME = 2
+local AMBIENT_FADE_OUT_TIME = 2.5
+
+local ambientFadeInInfo = TweenInfo.new(AMBIENT_FADE_IN_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+local ambientFadeOutInfo = TweenInfo.new(AMBIENT_FADE_OUT_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+
+local function PlayAmbientSound()
+    AmbientSound.Volume = 0
+    AmbientSound:Play()
+    TweenService:Create(AmbientSound, ambientFadeInInfo, {Volume = AMBIENT_TARGET_VOLUME}):Play()
+end
+
+local function StopAmbientSound()
+    local tween = TweenService:Create(AmbientSound, ambientFadeOutInfo, {Volume = 0})
+    tween:Play()
+    tween.Completed:Connect(function()
+        AmbientSound:Stop()
+    end)
+end
+
+local function PlayRandomDoorSound()
+    local chosenId = DoorSoundIds[math.random(1, #DoorSoundIds)]
+    DoorSound.SoundId = chosenId
+    DoorSound:Play()
+end
+
+---====== Setup Phá đồ vật khi vào phòng ======---
+
+local destroyedRooms = {}
+
+local breakSounds = {
+    "rbxassetid://9125992545",
+    "rbxassetid://4004052860",
+    "rbxassetid://7142857558",
+    "rbxassetid://7142843615",
+    "rbxassetid://7142857558",
+    "rbxassetid://2612674531",
+    "rbxassetid://2174790942"
+}
+
+local roomBreakBlacklist = {"wardrobe", "bed", "rug", "key", "drawer", "book", "breaker", "table", "desk", "gold", "dresser"}
+
+local function DestroyRoomAssets(room: Model)
+    task.spawn(function()
+        task.wait(0.05)
+
+        local assetContainer = room:FindFirstChild("Assets") or room
+
+        local breakSound = Instance.new("Sound")
+        breakSound.SoundId = "rbxassetid://9114223171"
+        breakSound.Volume = 2.5
+        breakSound.Parent = assetContainer
+        breakSound:Play()
+        breakSound.Ended:Connect(function() breakSound:Destroy() end)
+
+        for _, item in pairs(assetContainer:GetChildren()) do
+            if item:IsA("Model") and item.Name ~= "Door" and item.Name ~= "HidingSpots" then
+
+                local isBlacklisted = false
+                local itemNameLower = string.lower(item.Name)
+                for _, word in ipairs(roomBreakBlacklist) do
+                    if string.find(itemNameLower, word) then
+                        isBlacklisted = true
+                        break
+                    end
+                end
+
+                if not isBlacklisted then
+                    local primary = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
+
+                    if primary then
+                        -- Thread out the model destruction to let parts stagger their sound playbacks
+                        task.spawn(function()
+                            for _, v in ipairs(item:GetDescendants()) do
+                                if v:IsA("BasePart") then
+                                    local lowerName = string.lower(v.Name)
+
+                                    if not string.find(lowerName, "floor") and not string.find(lowerName, "hitbox") then
+
+                                        -- STAGGER DELAY: Breaks up the 'one sound' audio compression
+                                        task.wait(math.random(1, 4) / 100)
+
+                                        local randomSoundId = breakSounds[math.random(1, #breakSounds)]
+
+                                        local s = Instance.new("Sound")
+                                        s.SoundId = randomSoundId
+                                        s.Volume = math.random(12, 24) / 10
+                                        s.PlaybackSpeed = math.random(85, 115) / 100
+                                        s.RollOffMaxDistance = 100
+                                        s.Parent = v
+                                        s:Play()
+
+                                        s.Ended:Connect(function()
+                                            s:Destroy()
+                                        end)
+
+                                        v.Anchored = false
+                                        v.CanCollide = true
+
+                                        v.CustomPhysicalProperties = PhysicalProperties.new(0.01, 0.01, 0.5, 1, 1)
+
+                                        pcall(function()
+                                            if v:CanSetNetworkOwnership() then
+                                                v:SetNetworkOwner(localPlayer)
+                                            end
+                                        end)
+
+                                        v.CFrame = v.CFrame + Vector3.new(0, 0.05, 0)
+                                    end
+                                end
+                            end
+                        end)
+
+                        primary.Anchored = true
+                        task.wait()
+                        primary.Anchored = false
+
+                        primary.AssemblyLinearVelocity = Vector3.new(
+                            math.random(-60, 60),
+                            math.random(20, 50),
+                            math.random(-60, 60)
+                        )
+
+                        primary.AssemblyAngularVelocity = Vector3.new(
+                            math.random(-25, 25),
+                            math.random(-25, 25),
+                            math.random(-25, 25)
+                        )
+                    end
+                end
+            end
+        end
+    end)
+end
+
+---====== Skill Check System (nhiều nút TAP, di chuyển kiểu sigmoid) ======---
+
+local RunService = game:GetService("RunService")
+local skillCheckCamera = workspace.CurrentCamera
+
+-- Cấu hình
+local BASE_NEEDLE_DURATION = 1.1     -- giây để kim đi hết 1 lượt lúc bắt đầu
+local MIN_NEEDLE_DURATION = 0.45     -- giới hạn nhanh nhất (không cho nhanh vô hạn)
+local NEEDLE_SPEED_MULTIPLIER = 0.85 -- mỗi lần đúng, thời gian nhân với số này -> nhanh hơn
+
+local BASE_SAFE_ZONE_MIN_WIDTH = 0.10 -- % chiều rộng thanh bar lúc bắt đầu
+local BASE_SAFE_ZONE_MAX_WIDTH = 0.18
+local MIN_SAFE_ZONE_WIDTH = 0.05      -- giới hạn nhỏ nhất (không cho biến mất)
+local SAFE_ZONE_SHRINK_MULTIPLIER = 0.85 -- mỗi lần đúng, vùng an toàn nhân với số này -> nhỏ lại
+
+local TAP_BUTTON_COUNT = 1           -- số nút TAP xuất hiện cùng lúc trên màn hình
+local TAP_BUTTON_SIZE = UDim2.fromOffset(72, 72)
+local SIGMOID_MOVE_DURATION = 0.5    -- thời gian nút di chuyển sang chỗ mới
+local RESULT_HOLD_TIME = 0.5
+
+local skActive = false
+local skBusy = false
+local needleProgress = 0
+local needleDirection = 1
+local safeZoneStart = 0
+local safeZoneWidth = 0.14
+local skHeartbeatConn = nil
+local skOnSuccess = nil
+local skOnFail = nil
+local activeTapButtons = {}
+
+-- Độ khó hiện tại (reset về mức cơ bản mỗi khi bắt đầu skill check mới)
+local currentNeedleDuration = BASE_NEEDLE_DURATION
+local currentSafeZoneMinWidth = BASE_SAFE_ZONE_MIN_WIDTH
+local currentSafeZoneMaxWidth = BASE_SAFE_ZONE_MAX_WIDTH
+
+-- Hàm sigmoid (S-curve) cho việc di chuyển nút TAP
+local function SigmoidAlpha(t, k)
+    k = k or 10
+    local raw = 1 / (1 + math.exp(-k * (t - 0.5)))
+    local rawStart = 1 / (1 + math.exp(-k * (0 - 0.5)))
+    local rawEnd = 1 / (1 + math.exp(-k * (1 - 0.5)))
+    return (raw - rawStart) / (rawEnd - rawStart)
+end
+
+local function MoveGuiSigmoid(guiObject: GuiObject, targetPosition: UDim2, duration: number)
+    local startPosition = guiObject.Position
+    local startTime = os.clock()
+    local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if not guiObject or not guiObject.Parent then
+            if conn then conn:Disconnect() end
+            return
+        end
+        local t = math.clamp((os.clock() - startTime) / duration, 0, 1)
+        local alpha = SigmoidAlpha(t)
+        local x = startPosition.X.Scale + (targetPosition.X.Scale - startPosition.X.Scale) * alpha
+        local y = startPosition.Y.Scale + (targetPosition.Y.Scale - startPosition.Y.Scale) * alpha
+        guiObject.Position = UDim2.fromScale(x, y)
+        if t >= 1 then
+            conn:Disconnect()
+        end
+    end)
+end
+
+local function ShakeSkillCheckCamera(duration: number, magnitude: number)
+    task.spawn(function()
+        local startTime = os.clock()
+        while os.clock() - startTime < duration do
+            local remaining = 1 - ((os.clock() - startTime) / duration)
+            local offset = Vector3.new(
+                (math.random() - 0.5) * magnitude * remaining,
+                (math.random() - 0.5) * magnitude * remaining,
+                0
+            )
+            skillCheckCamera.CFrame = skillCheckCamera.CFrame * CFrame.new(offset)
+            RunService.Heartbeat:Wait()
+        end
+    end)
+end
+
+---- Giao diện ----
+
+local SkillCheckGui = Instance.new("ScreenGui")
+SkillCheckGui.Name = "SkillCheckGui"
+SkillCheckGui.ResetOnSpawn = false
+SkillCheckGui.IgnoreGuiInset = true
+SkillCheckGui.DisplayOrder = 2147483647
+SkillCheckGui.Enabled = false
+SkillCheckGui.Parent = playerGui
+
+-- Thanh bar chính, ở giữa trên màn hình
+local BarContainer = Instance.new("Frame")
+BarContainer.Name = "BarContainer"
+BarContainer.AnchorPoint = Vector2.new(0.5, 0)
+BarContainer.Size = UDim2.fromOffset(520, 46)
+BarContainer.Position = UDim2.new(0.5, 0, 0.06, 0)
+BarContainer.BackgroundColor3 = Color3.fromRGB(25, 0, 0)
+BarContainer.BackgroundTransparency = 0.1
+BarContainer.BorderSizePixel = 0
+BarContainer.Parent = SkillCheckGui
+
+local BarCorner = Instance.new("UICorner")
+BarCorner.CornerRadius = UDim.new(0, 10)
+BarCorner.Parent = BarContainer
+
+local BarStroke = Instance.new("UIStroke")
+BarStroke.Color = Color3.fromRGB(255, 40, 40)
+BarStroke.Thickness = 3
+BarStroke.Parent = BarContainer
+
+-- Track (đường ray kim chạy)
+local Track = Instance.new("Frame")
+Track.Name = "Track"
+Track.AnchorPoint = Vector2.new(0.5, 0.5)
+Track.Position = UDim2.fromScale(0.5, 0.5)
+Track.Size = UDim2.new(1, -24, 1, -18)
+Track.BackgroundColor3 = Color3.fromRGB(60, 5, 5)
+Track.BorderSizePixel = 0
+Track.Parent = BarContainer
+
+local TrackCorner = Instance.new("UICorner")
+TrackCorner.CornerRadius = UDim.new(0, 6)
+TrackCorner.Parent = Track
+
+-- Vùng an toàn (safe zone) - đỏ đậm nổi bật để dễ nhận biết
+local SafeZone = Instance.new("Frame")
+SafeZone.Name = "SafeZone"
+SafeZone.Size = UDim2.new(0.14, 0, 1, 0)
+SafeZone.Position = UDim2.fromScale(0.4, 0)
+SafeZone.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+SafeZone.BorderSizePixel = 0
+SafeZone.ZIndex = 2
+SafeZone.Parent = Track
+
+local SafeZoneCorner = Instance.new("UICorner")
+SafeZoneCorner.CornerRadius = UDim.new(0, 5)
+SafeZoneCorner.Parent = SafeZone
+
+local SafeZoneStroke = Instance.new("UIStroke")
+SafeZoneStroke.Color = Color3.fromRGB(255, 220, 220)
+SafeZoneStroke.Thickness = 2
+SafeZoneStroke.Parent = SafeZone
+
+-- Kim chạy qua lại
+local Needle = Instance.new("Frame")
+Needle.Name = "Needle"
+Needle.AnchorPoint = Vector2.new(0.5, 0.5)
+Needle.Size = UDim2.new(0, 5, 1, 6)
+Needle.Position = UDim2.fromScale(0, 0.5)
+Needle.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+Needle.BorderSizePixel = 0
+Needle.ZIndex = 3
+Needle.Parent = Track
+
+local NeedleCorner = Instance.new("UICorner")
+NeedleCorner.CornerRadius = UDim.new(1, 0)
+NeedleCorner.Parent = Needle
+
+-- Tiêu đề "SKILL CHECK" với outline đỏ đậm
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Name = "TitleLabel"
+TitleLabel.AnchorPoint = Vector2.new(0.5, 1)
+TitleLabel.Position = UDim2.new(0.5, 0, 0, -6)
+TitleLabel.Size = UDim2.fromOffset(300, 28)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Font = Enum.Font.GothamBlack
+TitleLabel.TextSize = 20
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleLabel.TextStrokeColor3 = Color3.fromRGB(120, 0, 0)
+TitleLabel.TextStrokeTransparency = 0
+TitleLabel.Text = "SKILL CHECK"
+TitleLabel.Parent = BarContainer
+
+-- Chữ kết quả (CORRECT / WRONG)
+local ResultLabel = Instance.new("TextLabel")
+ResultLabel.Name = "ResultLabel"
+ResultLabel.AnchorPoint = Vector2.new(0.5, 0)
+ResultLabel.Position = UDim2.new(0.5, 0, 0.06, 56)
+ResultLabel.Size = UDim2.fromOffset(300, 40)
+ResultLabel.BackgroundTransparency = 1
+ResultLabel.Font = Enum.Font.GothamBlack
+ResultLabel.TextSize = 30
+ResultLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+ResultLabel.TextStrokeColor3 = Color3.fromRGB(120, 0, 0)
+ResultLabel.TextStrokeTransparency = 0
+ResultLabel.TextTransparency = 1
+ResultLabel.Text = ""
+ResultLabel.Parent = SkillCheckGui
+
+-- Nút TAP duy nhất, xuất hiện 1 cái mỗi lần, ở vị trí ngẫu nhiên
+local TapButtonsFolder = Instance.new("Folder")
+TapButtonsFolder.Name = "TapButtons"
+TapButtonsFolder.Parent = SkillCheckGui
+local currentTapButton = nil
+
+local function GetRandomTapPosition()
+    -- tránh vùng thanh bar trên cùng và mép màn hình
+    local x = math.random(8, 92) / 100
+    local y = math.random(26, 90) / 100
+    return UDim2.fromScale(x, y)
+end
+
+local function StartPulse(button: TextButton)
+    local growInfo = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+    TweenService:Create(button, growInfo, {Size = TAP_BUTTON_SIZE + UDim2.fromOffset(8, 8)}):Play()
+end
+
+local function RandomizeSafeZone()
+    safeZoneWidth = math.random(currentSafeZoneMinWidth * 1000, currentSafeZoneMaxWidth * 1000) / 1000
+    safeZoneStart = math.random(0, math.floor((1 - safeZoneWidth) * 1000)) / 1000
+    SafeZone.Size = UDim2.new(safeZoneWidth, 0, 1, 0)
+    SafeZone.Position = UDim2.fromScale(safeZoneStart, 0)
+end
+
+local function StopSkillCheck()
+    skActive = false
+    skBusy = false
+
+    if skHeartbeatConn then
+        skHeartbeatConn:Disconnect()
+        skHeartbeatConn = nil
+    end
+
+    if currentTapButton and currentTapButton.Parent then
+        currentTapButton:Destroy()
+    end
+    currentTapButton = nil
+
+    TweenService:Create(BarContainer, TweenInfo.new(0.25), {Position = UDim2.new(0.5, 0, -0.1, 0)}):Play()
+    task.delay(0.25, function()
+        SkillCheckGui.Enabled = false
+    end)
+end
+
+local function FadeOutTapButton(button: TextButton)
+    if not button or not button.Parent then return end
+    local stroke = button:FindFirstChildOfClass("UIStroke")
+    TweenService:Create(button, TweenInfo.new(0.2), {BackgroundTransparency = 1, TextTransparency = 1}):Play()
+    if stroke then
+        TweenService:Create(stroke, TweenInfo.new(0.2), {Transparency = 1}):Play()
+    end
+    task.delay(0.2, function()
+        if button and button.Parent then
+            button:Destroy()
+        end
+    end)
+end
+
+local function AttemptSkillCheck(sourceButton: TextButton?)
+    if not skActive or skBusy then
+        return
+    end
+
+    skBusy = true
+
+    local hit = needleProgress >= safeZoneStart and needleProgress <= (safeZoneStart + safeZoneWidth)
+
+    -- Nút vừa bấm luôn mất dần đi, dù đúng hay sai
+    if sourceButton and sourceButton.Parent then
+        FadeOutTapButton(sourceButton)
+    end
+    currentTapButton = nil
+
+    if hit then
+        ResultLabel.Text = "CORRECT"
+        ResultLabel.TextColor3 = Color3.fromRGB(255, 60, 60)
+        ResultLabel.TextTransparency = 0
+        ShakeSkillCheckCamera(0.3, 0.55)
+
+        if skOnSuccess then
+            task.spawn(skOnSuccess)
+        end
+
+        task.delay(HIDE_DELAY_AFTER_SUCCESS, function()
+            StopSkillCheck()
+        end)
+    else
+        ResultLabel.Text = "WRONG"
+        ResultLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+        ResultLabel.TextTransparency = 0
+
+        if skOnFail then
+            task.spawn(skOnFail)
+        end
+
+        task.delay(RESULT_HOLD_TIME, function()
+            if skActive then
+                needleProgress = 0
+                needleDirection = 1
+                RandomizeSafeZone()
+                TweenService:Create(ResultLabel, TweenInfo.new(0.3), {TextTransparency = 1}):Play()
+                skBusy = false
+                SpawnTapButton() -- hiện dần nút TAP mới ở vị trí khác
+            end
+        end)
+    end
+end
+
+function SpawnTapButton()
+    if currentTapButton and currentTapButton.Parent then
+        currentTapButton:Destroy()
+    end
+
+    local button = Instance.new("TextButton")
+    butto
